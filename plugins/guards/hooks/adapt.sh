@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Runs the codex-settings hooks on Antigravity hook payloads. Usage: adapt.sh pre|post
-# Antigravity sends {toolCall:{name,args}} and reads {decision,reason,overwrite}.
+# Antigravity sends {toolCall:{name,args}} and reads {decision,reason}.
 # The codex-settings hooks read {tool_name,tool_input} and print hookSpecificOutput.
 # Tool and argument names (run_command/CommandLine, TargetFile) come from the
 # Antigravity hook docs and the Nowledge plugin; not yet run in a logged-in agy.
@@ -15,7 +15,6 @@ case ${1:-} in
     # `ask` leaves the call to the normal permission flow; `allow` would skip the user's prompt.
     [ -n "$command" ] || { echo '{"decision":"ask"}'; exit 0; }
     payload=$(jq -cn --arg c "$command" '{tool_name: "Bash", tool_input: {command: $c}}')
-    rewrite=
     for guard in enforce-modern-cli block-git-destructive block-env-dump gh-json; do
       # A guard that cannot run must not pass silently: deny, so the missing clone shows at once.
       if [ ! -f "$hooks/$guard.sh" ]; then
@@ -31,18 +30,21 @@ case ${1:-} in
           jq -c '{decision: "deny", reason: .hookSpecificOutput.permissionDecisionReason}' <<<"$out"
           exit 0 ;;
         allow)
+          # A rewrite (find -> fd) is not applied: `allow` would skip the user's prompt, and the
+          # new command would skip the later guards. Deny and name it: the agent sends it as a new call.
           new=$(jq -r '.hookSpecificOutput.updatedInput.command // empty' <<<"$out")
-          [ -z "$new" ] || rewrite=$new ;;
+          if [ -n "$new" ]; then
+            jq -cn --arg c "$new" '{decision: "deny", reason: ("Blocked. Run this command instead, in a new call: " + $c)}'
+            exit 0
+          fi ;;
       esac
     done
-    if [ -n "$rewrite" ]; then
-      jq -cn --arg c "$rewrite" '{decision: "allow", overwrite: {CommandLine: $c}}'
-    else
-      echo '{"decision":"ask"}'
-    fi ;;
+    echo '{"decision":"ask"}' ;;
   post)
     file=$(jq -r '.toolCall.args.TargetFile // empty' <<<"$input")
-    if [ -n "$file" ] && [ -f "$hooks/format-json.sh" ]; then
+    # A failed edit leaves the file as it was: do not format it.
+    error=$(jq -r '.error // empty' <<<"$input")
+    if [ -z "$error" ] && [ -n "$file" ] && [ -f "$hooks/format-json.sh" ]; then
       jq -cn --arg f "$file" '{tool_name: "Write", tool_input: {file_path: $f}}' \
         | bash "$hooks/format-json.sh" >/dev/null 2>&1
     fi

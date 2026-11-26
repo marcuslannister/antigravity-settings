@@ -24,6 +24,8 @@ Clone `codex-settings` first (the hooks run its scripts), then run `./install.sh
 
 The `guards` plugin does not copy the hooks. `plugins/guards/hooks/adapt.sh` turns an agy payload into the Codex payload, runs the script in `~/Projects/codex-settings/hooks/`, and turns the answer back (`CODEX_SETTINGS_HOOKS` overrides the path). A missing script denies the command, so a lost clone does not switch the guards off without notice. A pass answers `ask`: the call goes through the normal permission flow.
 
+The adapter never rewrites a command. When `enforce-modern-cli` has a modern form of the command (`find -name` to `fd`, `sed -i` to `sd`), the adapter denies the call and names that form in the reason. The agent then sends it as a new call, and all guards and the permission flow check it. After a failed file edit (the PostToolUse event has an `error`), `format-json` does not run.
+
 Check the adapter with `bash plugins/guards/hooks/test-adapt.sh`.
 
 ## Not ported

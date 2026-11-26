@@ -39,20 +39,25 @@ elif [ -d "$link" ]; then
   for entry in "$link"/*; do mv -n "$entry" "$repo/" || die "could not move $entry"; done
   shopt -u dotglob nullglob
   rmdir "$link" || die "$link is not empty after the move"
-  ln -s "$target" "$link" && info "linked $link -> $target"
+  ln -s "$target" "$link" || die "cannot link $link; the state of agy is now in $repo"
+  info "linked $link -> $target"
 else
   mkdir -p "$(dirname "$link")"
-  ln -s "$target" "$link" && info "linked $link -> $target"
+  ln -s "$target" "$link" || die "cannot link $link"
+  info "linked $link -> $target"
 fi
 
 # 2. agy reads customizations from ~/.gemini/config, not from the CLI directory.
 mkdir -p "$config"
 # agy logs "must be an absolute path" for a ~/ entry, so these are absolute.
 register() { # file, path: add one path entry when it is not there
-  local file=$config/$1 merged
+  local file=$config/$1 tmp
   [ -s "$file" ] || echo '{}' > "$file"
-  merged=$(jq --arg p "$2" '.entries = ((.entries // []) | if any(.path == $p) then . else . + [{path: $p}] end)' "$file") \
-    && printf '%s\n' "$merged" > "$file" || die "cannot update $file"
+  jq -e --arg p "$2" 'any(.entries[]?; .path == $p)' "$file" >/dev/null 2>&1 && return 0
+  # Write a temp file beside the registry, then rename it: an interrupted run leaves the old file whole.
+  tmp=$(mktemp "$file.XXXXXX") || die "cannot create a temp file beside $file"
+  { cp -p "$file" "$tmp" && jq --arg p "$2" '.entries = ((.entries // []) + [{path: $p}])' "$file" > "$tmp" \
+    && mv -f "$tmp" "$file"; } || { rm -f "$tmp"; die "cannot update $file"; }
 }
 register plugins.json "$link/plugins"
 register skills.json "$HOME/.agents/skills"

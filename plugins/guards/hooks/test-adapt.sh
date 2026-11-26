@@ -16,8 +16,8 @@ check "payload without a command"    "$(echo '{}' | bash adapt.sh pre)" '.decisi
 check "a missing guard denies" \
   "$(CODEX_SETTINGS_HOOKS=/nonexistent pre 'echo hi')" '.decision == "deny" and (.reason | contains("missing"))'
 if command -v fd >/dev/null 2>&1; then
-  check "find is rewritten to fd" "$(pre "find . -name '*.md'")" \
-    '.decision == "allow" and (.overwrite.CommandLine | startswith("fd "))'
+  check "find is denied with the fd command named, not rewritten" "$(pre "find . -name '*.md'")" \
+    '.decision == "deny" and (.reason | contains("fd --glob")) and (has("overwrite") | not)'
 fi
 
 dir=$(mktemp -d)
@@ -25,6 +25,12 @@ printf '{"a":1}' > "$dir/t.json"
 out=$(jq -cn --arg f "$dir/t.json" '{toolCall: {name: "write_to_file", args: {TargetFile: $f}}}' | bash adapt.sh post)
 check "post hook answers {}"         "$out" '. == {}'
 [ "$(wc -l < "$dir/t.json")" -gt 1 ] && pass=$((pass + 1)) || { fail=$((fail + 1)); echo "FAIL: JSON file not formatted"; }
+
+# A failed edit reports `error`: the file must stay as it was.
+printf '{"a":1}' > "$dir/e.json"
+out=$(jq -cn --arg f "$dir/e.json" '{toolCall: {name: "write_to_file", args: {TargetFile: $f}}, error: "exit status 1"}' | bash adapt.sh post)
+check "post hook answers {} after an error" "$out" '. == {}'
+[ "$(wc -l < "$dir/e.json")" -eq 0 ] && pass=$((pass + 1)) || { fail=$((fail + 1)); echo "FAIL: JSON file formatted after an error"; }
 trash "$dir" 2>/dev/null || true
 
 echo "$pass passed, $fail failed"

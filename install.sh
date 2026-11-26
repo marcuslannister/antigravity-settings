@@ -56,7 +56,9 @@ register() { # file, path: add one path entry when it is not there
   jq -e --arg p "$2" 'any(.entries[]?; .path == $p)' "$file" >/dev/null 2>&1 && return 0
   # Write a temp file beside the registry, then rename it: an interrupted run leaves the old file whole.
   tmp=$(mktemp "$file.XXXXXX") || die "cannot create a temp file beside $file"
+  # jq exits 0 with no output for a whitespace-only file: check that the entry is in the temp file before the rename.
   { cp -p "$file" "$tmp" && jq --arg p "$2" '.entries = ((.entries // []) + [{path: $p}])' "$file" > "$tmp" \
+    && jq -e --arg p "$2" 'any(.entries[]?; .path == $p)' "$tmp" >/dev/null \
     && mv -f "$tmp" "$file"; } || { rm -f "$tmp"; die "cannot update $file"; }
 }
 register plugins.json "$link/plugins"

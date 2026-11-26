@@ -1,0 +1,11 @@
+# This repository is ~/.gemini/antigravity-cli (install.sh links it), so agy writes its
+# own state here: conversations, history, logs, caches, settings. Track only what is
+# listed below, so new runtime files and private conversation data never reach Git.
+/*
+!/.gitignore
+!/README.md
+!/CHANGELOG.md
+!/install.sh
+!/plugins/
+
+.DS_Store

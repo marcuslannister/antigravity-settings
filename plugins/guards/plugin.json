@@ -1,0 +1,6 @@
+{
+  "name": "guards",
+  "displayName": "Guards",
+  "version": "1.0.0",
+  "description": "The codex-settings safety hooks, adapted to Antigravity: modern CLI tools, no destructive Git, no environment dumps, gh --json, JSON formatting."
+}

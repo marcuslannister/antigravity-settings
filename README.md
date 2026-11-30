@@ -21,6 +21,7 @@ Clone `codex-settings` first (the hooks run its scripts), then run `./install.sh
 | Hooks | `plugins/guards/` | `enforce-modern-cli`, `block-git-destructive`, `block-env-dump`, `gh-json` (before `run_command`), `format-json` (after a file write) |
 | Skills | `~/.agents/skills` (shared root, no copy) | the skills that Codex reads |
 | Plugins | `agy plugin install` | `ponytail`, `nowledge-mem` |
+| Global instructions | `~/.gemini/config/AGENTS.md`, a link to `agent-scripts/global/AGENTS.codex.md` that `global/bin/setup-agent-instructions.sh` makes | `~/.codex/AGENTS.md` |
 
 The `guards` plugin does not copy the hooks. `plugins/guards/hooks/adapt.sh` turns an agy payload into the Codex payload, runs the script in `~/Projects/codex-settings/hooks/`, and turns the answer back (`CODEX_SETTINGS_HOOKS` overrides the path). A missing script denies the command, so a lost clone does not switch the guards off without notice. A pass answers `ask`: the call goes through the normal permission flow.
 
@@ -35,4 +36,4 @@ Check the adapter with `bash plugins/guards/hooks/test-adapt.sh`.
 - `herdr-agent-state`: Herdr installs and owns that hook.
 - The Nowledge Stop hook: the `nowledge-mem` plugin has its own.
 - `visualize@openai-bundled` and `waza@waza`: OpenAI-only, and disabled.
-- Global instructions (`AGENTS.md`) and MCP servers.
+- MCP servers.

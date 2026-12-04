@@ -6,6 +6,7 @@
 !/README.md
 !/CHANGELOG.md
 !/install.sh
+!/test-install.sh
 !/plugins/
 
 .DS_Store

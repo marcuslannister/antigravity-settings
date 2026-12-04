@@ -8,11 +8,32 @@ This repository is `~/.gemini/antigravity-cli`: `install.sh` links that path her
 
 Clone `codex-settings` first (the hooks run its scripts), then run `./install.sh` after cloning or pulling. `agent-tooling/update-local.sh` in `agent-scripts` runs it too. Quit agy before the first run: it moves the existing `~/.gemini/antigravity-cli` into this repository.
 
-`install.sh` does three things:
+`install.sh` does four things:
 
 - Links `~/.gemini/antigravity-cli` to this repository.
 - Registers `plugins/` in `~/.gemini/config/plugins.json` and `~/.agents/skills` in `~/.gemini/config/skills.json`. agy reads customizations from `~/.gemini/config`, not from the CLI directory.
+- Adds [permission rules](#permission-rules) to `settings.json`. `settings.json` stays untracked, because it holds the trusted folders and permission answers of each machine.
 - Installs or refreshes the third-party plugins `ponytail` and `nowledge-mem` with `agy plugin install`.
+
+Check the settings step with `bash test-install.sh`.
+
+## Permission rules
+
+An allow rule runs a command with no prompt, outside the sandbox too. A command with no rule still runs in the sandbox; outside it, the `auto` mode of agy decides whether to ask. `install.sh` only adds rules. To drop one, remove it from `install.sh` and from `settings.json`.
+
+| Runs with no prompt | No allow rule (examples) |
+| --- | --- |
+| `git` and `git -C <dir>`: `status`, `diff`, `log`, `show`, `add`, `commit`, `push`, `pull`, `fetch`, `merge`, `cherry-pick`, `revert`, `clone`, `mv`, and read-only plumbing, `blame`, `grep` | `branch`, `tag`, `stash`, `checkout`, `switch`, `reset`, `rm`, `config`, `remote` |
+| `gh` reads (`view`, `list`, `status`, `checks`, `diff`, `watch`) and `gh search` | `gh api`, `gh auth`, `gh secret`, `gh <group> delete` |
+| `gh pr create/comment/edit/ready`, `gh issue create/comment/edit/close/reopen`, `gh run rerun/cancel` | `gh pr merge`, `gh pr close`, `gh pr checkout`, `gh release create`, `gh repo create/edit` |
+
+The `guards` plugin still denies a force push, a push that removes remote refs (`--delete`, `-d`, `--mirror`, `--prune`, `:<ref>`), `commit --amend`, and the other cases in `block-git-destructive.sh` of `codex-settings`.
+
+An allow rule matches the first words only. Thus the `guards` adapter forces a prompt for a `git` or `gh` option that runs a program, writes or sends a file, or deletes a comment (for example `grep -O`, `--output`, `--upload-pack`, `--body-file`, `--delete-last`), and when a guard crashes.
+
+These rules and guards stop mistakes. They are not a security boundary: `git commit` runs the hooks of the repository, outside the sandbox, `git diff` can print a file outside the repository, and quoting tricks or Git config can pass the checks.
+
+On a Nix machine, `install.sh` also adds `read_file(/run/current-system)` and `read_file(/nix)`. The agy sandbox hides these paths, so a Nix shell cannot start in it.
 
 ## What is here
 

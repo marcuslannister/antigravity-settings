@@ -101,4 +101,36 @@ for item in "${plugins[@]}"; do
   if agy plugin install "$url" >/dev/null 2>&1; then info "plugin $name installed from $url"
   else warn "plugin $name: agy plugin install $url failed"; status=1; fi
 done
+
+# 5. Make ponytail helper skills manual-only (matching claude-code-settings hooks/ponytail-lean.sh).
+# `agy plugin install` above replaces the plugin folder, so reapply on every run.
+ponytail_skills="$config/plugins/ponytail/skills"
+if [ -d "$ponytail_skills" ]; then
+  pt_changed=0
+  for skill in ponytail-gain ponytail-help ponytail-debt ponytail-audit; do
+    file="$ponytail_skills/$skill/SKILL.md"
+    [ -f "$file" ] || continue
+    tmp=$(mktemp "$file.XXXXXX") || { warn "ponytail-lean: cannot create temp file for $file"; status=1; continue; }
+    cp -p "$file" "$tmp"
+    rc=0
+    awk -v n="name: $skill" '
+      { l[NR] = $0 }
+      NR == 1 && $0 != "---" { bad = 1 }
+      NR > 1 && !end && $0 == "---" { end = NR }
+      !end && $0 == n { name = NR }
+      !end && $0 == "disable-model-invocation: true" { flag = 1 }
+      END {
+        if (bad || !end || !name) exit 2
+        if (flag) exit 3
+        for (i = 1; i <= NR; i++) { print l[i]; if (i == name) print "disable-model-invocation: true" }
+      }
+    ' "$file" > "$tmp" || rc=$?
+    case "$rc" in
+      0) mv -f "$tmp" "$file"; pt_changed=1 ;;
+      3) rm -f "$tmp" ;;
+      *) rm -f "$tmp"; warn "ponytail-lean: anchor not found in $file; patch skipped"; status=1 ;;
+    esac
+  done
+  [ "$pt_changed" -eq 1 ] && info "made ponytail helper skills manual-only"
+fi
 exit $status

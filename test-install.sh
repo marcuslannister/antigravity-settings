@@ -40,4 +40,21 @@ for bad in 'not json' '   '; do
   if run; then echo "FAIL: bad JSON passed: '$bad'"; exit 1; fi
   [ "$(cat "$settings")" = "$bad" ] || { echo "FAIL: bad JSON was overwritten: '$bad'"; exit 1; }
 done
+
+# Restore valid settings.json and verify ponytail helper skills become manual-only.
+echo '{}' > "$settings"
+for s in ponytail-gain ponytail-help ponytail-debt ponytail-audit; do
+  mkdir -p "$tmp/home/.gemini/config/plugins/ponytail/skills/$s"
+  printf -- '---\nname: %s\ndescription: fixture\n---\nbody\n' "$s" \
+    > "$tmp/home/.gemini/config/plugins/ponytail/skills/$s/SKILL.md"
+done
+run
+for s in ponytail-gain ponytail-help ponytail-debt ponytail-audit; do
+  grep -Fxq 'disable-model-invocation: true' "$tmp/home/.gemini/config/plugins/ponytail/skills/$s/SKILL.md" \
+    || { echo "FAIL: $s was not patched"; exit 1; }
+done
+cp "$tmp/home/.gemini/config/plugins/ponytail/skills/ponytail-gain/SKILL.md" "$tmp/pt-once"
+run
+cmp -s "$tmp/home/.gemini/config/plugins/ponytail/skills/ponytail-gain/SKILL.md" "$tmp/pt-once" \
+  || { echo "FAIL: second run changed patched ponytail skill"; exit 1; }
 echo ok

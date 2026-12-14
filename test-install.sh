@@ -26,14 +26,33 @@ if [ -d /run/current-system ]; then
 fi
 
 echo '{"trustedWorkspaces":["/w"],"permissions":{"allow":["command(echo)","command(regex:gh run (rerun|cancel))"],"deny":["command(sudo)"]}}' > "$settings"
+mkdir -p "$tmp/home/.gemini/config" "$tmp/home/.emacs.d"
+: > "$tmp/home/.emacs.d/anvil-stdio.sh"
+printf '{"entries":[{"path":"%s/plugins"},{"path":"/keep/plugin"}]}' "$tmp/home/.gemini/antigravity-cli" > "$tmp/home/.gemini/config/plugins.json"
+printf '{"mcpServers":{"other":{"url":"https://example.com/mcp"},"emacs-eval":{"command":"old"}}}' > "$tmp/home/.gemini/config/mcp_config.json"
 run
-check '.trustedWorkspaces == ["/w"] and .permissions.deny == ["command(sudo)"]
+check '.trustedWorkspaces == ["/w"]
+  and .permissions.deny[0] == "command(sudo)"
+  and (.permissions.deny | index("command(git restore)") and index("command(git commit --no-verify)") and index("command(git push --force)"))
+  and (.permissions.deny | length == (unique | length))
   and .permissions.allow[0:2] == ["command(echo)", "command(regex:gh run (rerun|cancel))"]
   and (.permissions.allow | length > 2 and length == (unique | length))' "other keys and rules stay, no duplicate"
+jq -e '.entries == [{"path":"/keep/plugin"}]' "$tmp/home/.gemini/config/plugins.json" >/dev/null \
+  || { echo "FAIL: retired plugins path was not removed: $(cat "$tmp/home/.gemini/config/plugins.json")"; exit 1; }
+jq -e --arg b "$tmp/home/.emacs.d/anvil-stdio.sh" '
+  (.mcpServers | has("emacs-eval") | not)
+  and .mcpServers.other.url == "https://example.com/mcp"
+  and .mcpServers.anvil.command == $b
+  and .mcpServers["anvil-emacs-eval"].command == $b
+  and .mcpServers["anvil-emacs-eval"].args == ["--server-id=emacs-eval"]
+' "$tmp/home/.gemini/config/mcp_config.json" >/dev/null \
+  || { echo "FAIL: Anvil MCP servers not registered: $(cat "$tmp/home/.gemini/config/mcp_config.json")"; exit 1; }
 
 cp "$settings" "$tmp/before"
+cp "$tmp/home/.gemini/config/mcp_config.json" "$tmp/mcp-before"
 run
-cmp -s "$settings" "$tmp/before" || { echo "FAIL: a second run changed the file"; exit 1; }
+cmp -s "$settings" "$tmp/before" || { echo "FAIL: a second run changed settings.json"; exit 1; }
+cmp -s "$tmp/home/.gemini/config/mcp_config.json" "$tmp/mcp-before" || { echo "FAIL: a second run changed mcp_config.json"; exit 1; }
 
 for bad in 'not json' '   '; do
   echo "$bad" > "$settings"

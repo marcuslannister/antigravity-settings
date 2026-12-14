@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
 # Applies this repository to Antigravity CLI (agy). Safe to run again; update-local.sh runs it.
 #   1. links ~/.gemini/antigravity-cli to this repository (the way ~/.codex links to codex-settings)
-#   2. registers plugins/ and ~/.agents/skills in ~/.gemini/config, where agy reads them
-#   3. adds permission rules to settings.json: most git and gh commands, and the Nix paths
-#   4. installs or refreshes the third-party plugins (a reinstall replaces the plugin folder)
+#   2. registers ~/.agents/skills and Anvil MCP servers in ~/.gemini/config, and drops retired local plugins/
+#   3. adds allow and deny permission rules to settings.json
+#   4. installs or refreshes third-party plugins and marks ponytail helper skills manual-only
 set -uo pipefail
 
 repo=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)
@@ -67,15 +67,30 @@ edit_json() { # file, test, edit, jq args: apply the edit when the test is not t
 register() { # file, path: add one path entry when it is not there
   edit_json "$config/$1" 'any(.entries[]?; .path == $p)' '.entries = ((.entries // []) + [{path: $p}])' --arg p "$2"
 }
-register plugins.json "$link/plugins"
 register skills.json "$HOME/.agents/skills"
-info "registered plugins and skills in $config"
+if [ -f "$config/plugins.json" ]; then
+  # shellcheck disable=SC2016
+  edit_json "$config/plugins.json" 'any(.entries[]?; .path == $p1 or .path == $p2) | not' \
+    '.entries = ((.entries // []) | map(select(.path != $p1 and .path != $p2)))' \
+    --arg p1 "$link/plugins" --arg p2 "$repo/plugins"
+fi
+anvil_bridge=${ANVIL_BRIDGE:-$HOME/.emacs.d/anvil-stdio.sh}
+if [ -f "$anvil_bridge" ]; then
+  anvil_srv=$(jq -cn --arg c "$anvil_bridge" '{command: $c, args: ["--server-id=anvil", "--init-function=anvil-enable", "--stop-function=anvil-disable"]}')
+  eval_srv=$(jq -cn --arg c "$anvil_bridge" '{command: $c, args: ["--server-id=emacs-eval"]}')
+  # shellcheck disable=SC2016
+  edit_json "$config/mcp_config.json" \
+    '(.mcpServers.anvil == $a) and (.mcpServers["anvil-emacs-eval"] == $e) and ((.mcpServers // {}) | has("emacs-eval") | not)' \
+    '.mcpServers = ((.mcpServers // {}) | del(.["emacs-eval"]) | .anvil = $a | .["anvil-emacs-eval"] = $e)' \
+    --argjson a "$anvil_srv" --argjson e "$eval_srv"
+fi
+info "registered skills and MCP servers in $config"
 
 # 3. Permission rules. This step only adds rules. settings.json stays untracked: it also holds the
 # trusted folders of this machine.
 # An allow rule runs a command with no prompt, outside the sandbox too. A regex rule matches one word
-# for each token, so git needs a second form for `git -C <dir>`. A subcommand that is not here has no
-# allow rule. The guards plugin still denies a force push, `commit --amend`, and the other cases it knows.
+# for each token, so git needs a second form for `git -C <dir>`. Destructive git and rm prefixes go in
+# permissions.deny so allow rules cannot run them silently.
 git_cmds='(status|diff|log|show|add|commit|push|pull|fetch|merge|cherry-pick|revert|clone|mv|rev-parse|rev-list|merge-base|ls-files|ls-remote|show-ref|for-each-ref|cat-file|describe|shortlog|blame|grep)'
 rules=(
   "command(regex:git $git_cmds)"
@@ -86,12 +101,31 @@ rules=(
   'command(regex:gh issue (create|comment|edit|close|reopen))'
   'command(regex:gh run (rerun|cancel))'
 )
+deny_rules=(
+  'command(rm -rf)'
+  'command(rm -fr)'
+  'command(git restore)'
+  'command(git reset --hard)'
+  'command(git clean -fd)'
+  'command(git clean -f)'
+  'command(git checkout --)'
+  'command(git checkout -f)'
+  'command(git commit --amend)'
+  'command(git commit --no-verify)'
+  'command(git commit -n)'
+  'command(git push --force)'
+  'command(git push -f)'
+  'command(git push --force-with-lease)'
+)
 # The agy sandbox hides /nix and /run, so a Nix shell cannot start in it.
 [ -d /run/current-system ] && rules+=('read_file(/run/current-system)' 'read_file(/nix)')
-# shellcheck disable=SC2016 # $r and $ARGS are jq variables
-edit_json "$link/settings.json" '($r - (.permissions.allow // [])) == []' \
-  '.permissions.allow += ($r - (.permissions.allow // []))' \
-  --argjson r "$(jq -cn '$ARGS.positional' --args "${rules[@]}")"
+# shellcheck disable=SC2016 # $r, $d, and $ARGS are jq variables
+edit_json "$link/settings.json" \
+  '(($r - (.permissions.allow // [])) == []) and (($d - (.permissions.deny // [])) == [])' \
+  '.permissions.allow = ((.permissions.allow // []) + ($r - (.permissions.allow // [])))
+   | .permissions.deny = ((.permissions.deny // []) + ($d - (.permissions.deny // [])))' \
+  --argjson r "$(jq -cn '$ARGS.positional' --args "${rules[@]}")" \
+  --argjson d "$(jq -cn '$ARGS.positional' --args "${deny_rules[@]}")"
 info "added the permission rules to settings.json"
 
 # 4. Third-party plugins. A failure is a warning: the next run tries again.
